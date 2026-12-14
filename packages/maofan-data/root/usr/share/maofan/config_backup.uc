@@ -70,14 +70,12 @@ function read_settings() {
 	let wallpaper_mode = lc(trim('' + (cfg.get('maofan', 'main', 'wallpaper_mode') ?? 'bing')));
 	let wan = trim('' + (cfg.get('maofan', 'main', 'wan') ?? 'auto'));
 	let brand_title = trim('' + (cfg.get('maofan', 'main', 'brand_title') ?? ''));
-	let update_check = (cfg.get('maofan', 'main', 'update_check') ?? '1') != '0';
 	return {
 		wan: length(wan) ? wan : 'auto',
 		nav_layout: nav_layout == 'top' ? 'top' : 'side',
 		temp_layout: temp_layout == 'stack' ? 'stack' : 'grid',
 		brand_title,
-		wallpaper_mode: (wallpaper_mode == 'local' || wallpaper_mode == 'gradient') ? wallpaper_mode : 'bing',
-		update_check
+		wallpaper_mode: (wallpaper_mode == 'local' || wallpaper_mode == 'gradient') ? wallpaper_mode : 'bing'
 	};
 }
 
@@ -202,10 +200,6 @@ if (action == 'import') {
 		if (st.wallpaper_mode == 'bing' || st.wallpaper_mode == 'local' || st.wallpaper_mode == 'gradient') {
 			cfg.set('maofan', 'main', 'wallpaper_mode', st.wallpaper_mode);
 			if (st.wallpaper_mode != prev_wp) need_collector_restart = true;
-			updated_settings = true;
-		}
-		if (type(st.update_check) == 'bool') {
-			cfg.set('maofan', 'main', 'update_check', st.update_check ? '1' : '0');
 			updated_settings = true;
 		}
 	}

@@ -82,8 +82,6 @@ let wp_mode = lc(trim('' + (req.wallpaper_mode ?? 'bing')));
 if (!(wp_mode in ['bing', 'local', 'gradient', 'custom']))
 	wp_mode = 'bing';
 
-// Validate update_check
-let upd_val = (req.update_check === false || req.update_check === 0 || req.update_check === '0') ? '0' : '1';
 
 let cfg = cursor();
 let prev_wan = trim('' + (cfg.get('maofan', 'main', 'wan') ?? 'auto'));
@@ -97,7 +95,6 @@ cfg.set('maofan', 'main', 'nav_layout', nav_layout);
 cfg.set('maofan', 'main', 'temp_layout', temp_layout);
 cfg.set('maofan', 'main', 'brand_title', raw_brand);
 cfg.set('maofan', 'main', 'wallpaper_mode', wp_mode);
-cfg.set('maofan', 'main', 'update_check', upd_val);
 
 if (!cfg.commit('maofan'))
 	reply({ ok: false, error: '保存配置失败，请检查只读文件系统或权限' });
@@ -119,7 +116,6 @@ reply({
 		nav_layout: nav_layout,
 		temp_layout: temp_layout,
 		brand_title: raw_brand,
-		wallpaper_mode: wp_mode,
-		update_check: upd_val == '1'
+		wallpaper_mode: wp_mode
 	}
 });

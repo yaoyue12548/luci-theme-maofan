@@ -1,6 +1,6 @@
 include $(TOPDIR)/rules.mk
 PKG_NAME:=maofan-data
-PKG_VERSION:=1.3.0
+PKG_VERSION:=1.3.1
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0
 PKGARCH:=all
@@ -10,7 +10,7 @@ define Package/maofan-data
   SECTION:=luci
   CATEGORY:=LuCI
   TITLE:=MaoFan OpenWrt telemetry collector & backend
-  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +rpcd
+  DEPENDS:=+ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +ucode-mod-socket +rpcd
 endef
 
 define Build/Compile
@@ -21,7 +21,6 @@ define Package/maofan-data/install
 	chmod 0755 \
 		$(1)/etc/init.d/maofan-collector \
 		$(1)/usr/libexec/maofan-run \
-		$(1)/usr/libexec/maofan-upgrade.sh \
 		$(1)/usr/libexec/rpcd/maofan
 endef
 

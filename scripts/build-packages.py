@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""Build architecture-independent opkg packages without an SDK. Native APKs: use SDK Makefiles."""
+"""Build architecture-independent opkg packages without an SDK. Build native APK v3 packages with apk-tools."""
 from pathlib import Path
 import io
 import tarfile
-import hashlib
-import time
+import time, os, subprocess, tempfile, re
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'dist'
 OUT.mkdir(exist_ok=True)
-VERSION = '1.3.0-r1'
+base = re.search(r'^PKG_VERSION:=(.+)$', (ROOT / 'packages/luci-app-maofan/Makefile').read_text(), re.M)[1]
+VERSION = base + '-r' + str(int(os.environ.get('GITHUB_RUN_NUMBER', '1')))
+APK = os.environ.get('APK', 'apk')
 BUILD_MTIME = int(time.time())
 
 DEPS = {
-	'maofan-data': 'ucode, ucode-mod-fs, ucode-mod-ubus, ucode-mod-uci, rpcd',
+	'maofan-data': 'ucode, ucode-mod-fs, ucode-mod-ubus, ucode-mod-uci, ucode-mod-socket, rpcd',
 	'luci-app-maofan': 'luci-base, maofan-data',
 	'luci-theme-maofan': 'luci-base',
 }
@@ -55,7 +56,6 @@ def is_executable(path):
 	return (
 		'/rpcd/maofan' in path
 		or '/libexec/maofan-run' in path
-		or '/libexec/maofan-upgrade.sh' in path
 		or 'uci-defaults/' in path
 		or 'etc/init.d/' in path
 	)
@@ -74,7 +74,7 @@ for pkg, deps in DEPS.items():
 			rel = f.relative_to(base)
 			if any(part.startswith('.') for part in rel.parts):
 				continue
-			path = prefix + str(rel)
+			path = prefix + rel.as_posix()
 			mode = 0o755 if is_executable(path) else 0o644
 			files.append(('./' + path, f.read_bytes(), mode))
 
@@ -142,9 +142,25 @@ for pkg, deps in DEPS.items():
 	path.write_bytes(result)
 	print(path.name, len(result))
 
-(OUT / 'SHA256SUMS').write_text(
-	''.join(
-		hashlib.sha256(f.read_bytes()).hexdigest() + '  ' + f.name + '\n'
-		for f in sorted(OUT.glob('*.ipk'))
-	)
-)
+	# Reuse the IPK payload and map its lifecycle hooks to APK v3.
+	with tempfile.TemporaryDirectory() as tmp:
+		root = Path(tmp) / 'root'
+		for name, data, mode in files:
+			file = root / name
+			file.parent.mkdir(parents=True, exist_ok=True)
+			file.write_bytes(data)
+			file.chmod(mode)
+		output = OUT / f'{pkg}-{VERSION}.apk'
+		args = [APK, 'mkpkg', '--files', root, '--output', output]
+		for key, val in dict(name=pkg, version=VERSION, arch='noarch', license='Apache-2.0',
+		                     description=DESCRIPTIONS[pkg], depends=deps.replace(',', '')).items():
+			args.extend(['--info', f'{key}:{val}'])
+		hooks = {'./postinst': ['post-install', 'post-upgrade'], './prerm': ['pre-deinstall'], './postrm': ['post-deinstall']}
+		for name, data, mode in controls:
+			for event in hooks.get(name, []):
+				file = Path(tmp) / event
+				file.write_bytes(data)
+				file.chmod(mode)
+				args.extend(['--script', f'{event}:{file}'])
+		subprocess.run(args, check=True)
+		subprocess.run([APK, 'verify', '--allow-untrusted', output], check=True)

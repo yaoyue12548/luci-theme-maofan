@@ -3,7 +3,7 @@
 'require maofan.core as core';
 'require maofan.overlays as overlays';
 
-var VERSION = '1.3.0';
+var VERSION = '1.3.1';
 var SVG_NS = 'http://www.w3.org/2000/svg';
 var DEFAULT_VISIBLE_DEVICES = 6;
 
@@ -296,540 +296,43 @@ function buildDetailText(client) {
 	return parts.join('　·　');
 }
 
-function createTrafficChart(container) {
-	var state = { mode: 'line', samples: [], seconds: 300, start: 0, end: 0, max: 10, hoverX: null, barSig: null };
-	var svg = svgNode('svg', { viewBox: '0 0 720 218', role: 'img', class: 'mf-chart-svg' });
-	var tooltip = el('div', 'mf-chart-tip');
-	tooltip.style.display = 'none';
-	add(container, [svg, tooltip]);
-
-	var X0 = 58, X1 = 706, W = X1 - X0, Y0 = 18, Y1 = 178, H = Y1 - Y0;
-	function setAxisLeft(val) {
-		X0 = val;
-		W = X1 - X0;
-	}
-
-	// Build reusable defs & layers
-	var defs = svgNode('defs');
-	var gDown = svgNode('linearGradient', { id: 'mf-grad-down', x1: '0', y1: '0', x2: '0', y2: '1' });
-	gDown.appendChild(svgNode('stop', { offset: '0%', 'stop-color': 'var(--mf-down)', 'stop-opacity': '0.26' }));
-	gDown.appendChild(svgNode('stop', { offset: '100%', 'stop-color': 'var(--mf-down)', 'stop-opacity': '0.01' }));
-	var gUp = svgNode('linearGradient', { id: 'mf-grad-up', x1: '0', y1: '0', x2: '0', y2: '1' });
-	gUp.appendChild(svgNode('stop', { offset: '0%', 'stop-color': 'var(--mf-up)', 'stop-opacity': '0.16' }));
-	gUp.appendChild(svgNode('stop', { offset: '100%', 'stop-color': 'var(--mf-up)', 'stop-opacity': '0.01' }));
-	defs.appendChild(gDown);
-	defs.appendChild(gUp);
-
-	var gridLayer = svgNode('g');
-	var areaLayer = svgNode('g');
-	var lineLayer = svgNode('g');
-	var axisLayer = svgNode('g');
-	var hoverLayer = svgNode('g');
-
-	var hoverLine = svgNode('line', { y1: Y0, y2: Y1, stroke: 'var(--mf-muted)', 'stroke-width': 1, 'stroke-dasharray': '3,3', opacity: '0.65' });
-	var dotDown = svgNode('circle', { r: 4, fill: 'var(--mf-down)', stroke: 'var(--mf-card)', 'stroke-width': 2 });
-	var dotUp = svgNode('circle', { r: 4, fill: 'var(--mf-up)', stroke: 'var(--mf-card)', 'stroke-width': 2 });
-	hoverLayer.style.display = 'none';
-	hoverLayer.appendChild(hoverLine);
-	hoverLayer.appendChild(dotDown);
-	hoverLayer.appendChild(dotUp);
-
-	svg.appendChild(defs);
-	svg.appendChild(gridLayer);
-	svg.appendChild(areaLayer);
-	svg.appendChild(lineLayer);
-	svg.appendChild(axisLayer);
-	svg.appendChild(hoverLayer);
-
-	function calcY(bytesPerSec) {
-		var mbps = Math.min(state.max, Math.max(0, (bytesPerSec || 0) * 8 / 1e6));
-		return Y1 - (mbps / state.max) * H;
-	}
-
-	function updateHover(clientX) {
-		if (state.mode !== 'line')
-			return;
-		var rect = svg.getBoundingClientRect();
-		if (!rect.width)
-			return;
-		var svgX = ((clientX - rect.left) / rect.width) * 720;
-		if (svgX < X0 || svgX > X1 || !state.samples.length) {
-			hideHover();
-			return;
-		}
-		var targetTime = state.start + ((svgX - X0) / W) * state.seconds;
-		var best = null;
-		var bestDist = Infinity;
-		state.samples.forEach(function(s) {
-			if (s.time < state.start || s.rx == null)
-				return;
-			var dist = Math.abs(s.time - targetTime);
-			if (dist < bestDist) {
-				bestDist = dist;
-				best = s;
-			}
-		});
-		if (!best || bestDist > Math.max(15, state.seconds / 25)) {
-			hideHover();
-			return;
-		}
-		var px = X0 + ((best.time - state.start) / state.seconds) * W;
-		var yDown = calcY(best.rx);
-		var yUp = calcY(best.tx);
-
-		hoverLine.setAttribute('x1', px.toFixed(1));
-		hoverLine.setAttribute('x2', px.toFixed(1));
-		dotDown.setAttribute('cx', px.toFixed(1));
-		dotDown.setAttribute('cy', yDown.toFixed(1));
-		dotUp.setAttribute('cx', px.toFixed(1));
-		dotUp.setAttribute('cy', yUp.toFixed(1));
-		hoverLayer.style.display = '';
-
-		tooltip.replaceChildren(
-			el('div', 'mf-tip-time', formatClock(best.time, true)),
-			add(el('div', 'mf-tip-row'), [el('i', 'mf-tip-dot down'), el('span', '', '下载'), el('strong', '', core.rate(best.rx))]),
-			add(el('div', 'mf-tip-row'), [el('i', 'mf-tip-dot up'), el('span', '', '上传'), el('strong', '', core.rate(best.tx))])
-		);
-		tooltip.style.display = '';
-		var leftPct = (px / 720) * 100;
-		tooltip.style.left = leftPct > 72 ? '' : (leftPct + '%');
-		tooltip.style.right = leftPct > 72 ? ((100 - leftPct) + '%') : '';
-		tooltip.classList.toggle('is-right', leftPct > 72);
-	}
-
-	function hideHover() {
-		state.hoverX = null;
-		hoverLayer.style.display = 'none';
-		tooltip.style.display = 'none';
-	}
-
-	svg.addEventListener('mousemove', function(e) {
-		if (state.mode !== 'line')
-			return;
-		state.hoverX = e.clientX;
-		updateHover(e.clientX);
+// Use the same carrier aggregation, signal thresholds and traffic counters as CModem.
+function cellularRows(panel) {
+	var fields = {};
+	panel.querySelectorAll('.cmodem-cellular-table tr').forEach(function(row) {
+		fields[row.cells[0].textContent.trim()] = row.cells[1];
 	});
-	svg.addEventListener('mouseleave', hideHover);
-
-	function niceByteCeiling(peakBytes) {
-		if (peakBytes <= 0)
-			return 8 * 1048576;
-		// Leave ~12% headroom above peak and pick 4-divisible nice ticks so charts stay full & readable
-		var targetMb = (peakBytes * 1.12) / 1048576;
-		var steps = [
-			4, 8, 12, 20, 40, 80, 120, 200, 400, 600, 800,
-			1024, 2048, 4096, 6144, 8192, 10240, 12288, 16384, 20480,
-			28672, 32768, 40960, 49152, 61440, 81920, 102400,
-			122880, 163840, 204800, 286720, 409600, 614400, 819200, 1024000
-		];
-		for (var i = 0; i < steps.length; i++) {
-			if (targetMb <= steps[i])
-				return steps[i] * 1048576;
-		}
-		return Math.ceil(targetMb / 204800) * 204800 * 1048576;
+	function value(label) {
+		return el('strong', '', fields[label] ? fields[label].textContent.trim() : '—');
 	}
-
-	function formatAxisBytes(b) {
-		if (b <= 0)
-			return '0 MB';
-		if (b >= 1073741824) {
-			var g = b / 1073741824;
-			var gs = (g >= 10 || Math.abs(g - Math.round(g)) < 0.05) ? String(Math.round(g)) : g.toFixed(1);
-			return gs + ' GB';
-		}
-		var m = b / 1048576;
-		var ms = (m >= 10 || Math.abs(m - Math.round(m)) < 0.05) ? String(Math.round(m)) : m.toFixed(1);
-		return ms + ' MB';
+	function line(children) {
+		return add(el('div', 'mf-cell-line'), children);
 	}
-
-	function updateBars(mode, stats) {
-		var rows = [];
-		var labels = [];
-		var tipTitles = [];
-		var curIdx = -1;
-		if (mode === 'today') {
-			var hourly = (stats && Array.isArray(stats.hourly) && stats.hourly.length === 24) ? stats.hourly : [];
-			curIdx = stats && stats.current_hour != null ? stats.current_hour : -1;
-			for (var h = 0; h < 24; h++) {
-				var pair = hourly[h] || [0, 0];
-				var hh = String(h).padStart(2, '0');
-				var hhNext = String((h + 1) % 24).padStart(2, '0');
-				rows.push([pair[0] || 0, pair[1] || 0]);
-				labels.push(h % 3 === 0 || h === 23 ? (hh + ':00') : '');
-				tipTitles.push('今日 ' + hh + ':00 - ' + hhNext + ':00');
-			}
-		} else {
-			var dates = (stats && Array.isArray(stats.dates)) ? stats.dates : [];
-			var daily = (stats && Array.isArray(stats.daily)) ? stats.daily : [];
-			curIdx = 6;
-			for (var d = 0; d < 7; d++) {
-				var dp = daily[d] || [0, 0];
-				var ds = dates[d] || '';
-				rows.push([dp[0] || 0, dp[1] || 0]);
-				labels.push(d === 6 ? '今日' : (ds.length >= 10 ? ds.slice(5) : ds));
-				tipTitles.push(d === 6 && ds ? ('今日 · ' + ds.slice(5)) : (ds || ('第 ' + (d + 1) + ' 天')));
-			}
-		}
-
-		var sig = mode + '|' + curIdx + '|' + JSON.stringify(rows) + '|' + JSON.stringify(labels);
-		if (state.mode === mode && state.barSig === sig)
-			return;
-		state.mode = mode;
-		state.barSig = sig;
-		hideHover();
-
-		svg.setAttribute('aria-label', mode === 'today' ? '今日全家庭每小时上下行流量' : '最近 7 天全家庭每日上下行流量');
-		gridLayer.replaceChildren();
-		areaLayer.replaceChildren();
-		lineLayer.replaceChildren();
-		axisLayer.replaceChildren();
-
-		var peak = 0;
-		rows.forEach(function(r) {
-			if (r[0] > peak) peak = r[0];
-			if (r[1] > peak) peak = r[1];
-		});
-		var maxBytes = niceByteCeiling(peak);
-		setAxisLeft(formatAxisBytes(maxBytes).length >= 7 ? 62 : 58);
-
-		for (var i = 0; i < 5; i++) {
-			var y = Y0 + (i / 4) * H;
-			gridLayer.appendChild(svgNode('line', {
-				x1: X0, x2: X1, y1: y.toFixed(1), y2: y.toFixed(1),
-				stroke: 'var(--mf-border)', 'stroke-dasharray': i === 4 ? '' : '3,3', 'stroke-width': 1
-			}));
-			var val = maxBytes * (1 - i / 4);
-			var yt = svgNode('text', { x: X0 - 8, y: (y + 4).toFixed(1), 'font-size': 11, 'text-anchor': 'end', fill: 'var(--mf-muted)' });
-			yt.textContent = formatAxisBytes(val);
-			axisLayer.appendChild(yt);
-		}
-
-		var n = rows.length;
-		var slotW = W / n;
-
-		function showTipAt(idx, cx, rx, tx) {
-			tooltip.replaceChildren(
-				el('div', 'mf-tip-time', tipTitles[idx]),
-				add(el('div', 'mf-tip-row'), [el('i', 'mf-tip-dot down'), el('span', '', '下载'), el('strong', '', core.bytes(rx))]),
-				add(el('div', 'mf-tip-row'), [el('i', 'mf-tip-dot up'), el('span', '', '上传'), el('strong', '', core.bytes(tx))]),
-				add(el('div', 'mf-tip-row mf-tip-total'), [el('span', '', '全家合计'), el('strong', '', core.bytes(rx + tx))])
-			);
-			tooltip.style.display = '';
-			var leftPct = (cx / 720) * 100;
-			tooltip.style.left = leftPct > 68 ? '' : (leftPct + '%');
-			tooltip.style.right = leftPct > 68 ? ((100 - leftPct) + '%') : '';
-			tooltip.classList.toggle('is-right', leftPct > 68);
-		}
-
-		// Monotone cubic Hermite spline (Fritsch-Carlson): silky smooth and never overshoots below 0
-		function buildSmoothPath(pts) {
-			if (!pts.length) return '';
-			if (pts.length === 1) return 'M' + pts[0].x.toFixed(1) + ',' + pts[0].y.toFixed(1);
-			var m = [];
-			var d = [];
-			for (var i = 0; i < pts.length - 1; i++) {
-				var dx = pts[i + 1].x - pts[i].x || 1;
-				d.push((pts[i + 1].y - pts[i].y) / dx);
-			}
-			m.push(d[0]);
-			for (var j = 1; j < pts.length - 1; j++) {
-				if (d[j - 1] * d[j] <= 0)
-					m.push(0);
-				else
-					m.push((d[j - 1] + d[j]) / 2);
-			}
-			m.push(d[d.length - 1]);
-			for (var k = 0; k < d.length; k++) {
-				if (d[k] === 0) {
-					m[k] = 0;
-					m[k + 1] = 0;
-				} else {
-					var a = m[k] / d[k], b = m[k + 1] / d[k];
-					var s = a * a + b * b;
-					if (s > 9) {
-						var t = 3 / Math.sqrt(s);
-						m[k] = t * a * d[k];
-						m[k + 1] = t * b * d[k];
-					}
-				}
-			}
-			var path = 'M' + pts[0].x.toFixed(1) + ',' + pts[0].y.toFixed(1);
-			for (var p = 0; p < pts.length - 1; p++) {
-				var step = (pts[p + 1].x - pts[p].x) / 3;
-				var cp1x = pts[p].x + step;
-				var cp1y = Math.max(Y0, Math.min(Y1, pts[p].y + m[p] * step));
-				var cp2x = pts[p + 1].x - step;
-				var cp2y = Math.max(Y0, Math.min(Y1, pts[p + 1].y - m[p + 1] * step));
-				path += 'C' + cp1x.toFixed(1) + ',' + cp1y.toFixed(1) +
-					' ' + cp2x.toFixed(1) + ',' + cp2y.toFixed(1) +
-					' ' + pts[p + 1].x.toFixed(1) + ',' + pts[p + 1].y.toFixed(1);
-			}
-			return path;
-		}
-
-		var isToday = mode === 'today';
-		var lastActive = isToday ? ((curIdx >= 0 && curIdx < n) ? curIdx : (n - 1)) : (n - 1);
-		if (isToday) {
-			for (var hi = n - 1; hi > lastActive; hi--) {
-				if (rows[hi][0] > 0 || rows[hi][1] > 0) {
-					lastActive = hi;
-					break;
-				}
-			}
-		}
-		var rxPts = [], txPts = [];
-		for (var idx = 0; idx <= lastActive; idx++) {
-			var cx = X0 + slotW * (idx + 0.5);
-			var ry = Y1 - (rows[idx][0] / maxBytes) * H;
-			var ty = Y1 - (rows[idx][1] / maxBytes) * H;
-			rxPts.push({ x: cx, y: Math.max(Y0, Math.min(Y1, ry)) });
-			txPts.push({ x: cx, y: Math.max(Y0, Math.min(Y1, ty)) });
-		}
-
-		var guideLine = svgNode('line', {
-			y1: Y0, y2: Y1, stroke: 'var(--mf-muted)', 'stroke-dasharray': '3,3', 'stroke-width': 1, opacity: '0.6'
-		});
-		guideLine.style.display = 'none';
-		var hoverR = isToday ? 4 : 5.2;
-		var dotRx = svgNode('circle', { r: hoverR, fill: 'var(--mf-down)', stroke: 'var(--mf-card)', 'stroke-width': 2 });
-		var dotTx = svgNode('circle', { r: hoverR, fill: 'var(--mf-up)', stroke: 'var(--mf-card)', 'stroke-width': 2 });
-		dotRx.style.display = 'none';
-		dotTx.style.display = 'none';
-
-		[[rxPts, 'url(#mf-grad-down)', 'var(--mf-down)'], [txPts, 'url(#mf-grad-up)', 'var(--mf-up)']].forEach(function(series) {
-			var pts = series[0];
-			if (!pts.length) return;
-			var lineD = buildSmoothPath(pts);
-			if (pts.length >= 2) {
-				var areaD = lineD + 'L' + pts[pts.length - 1].x.toFixed(1) + ',' + Y1 + 'L' + pts[0].x.toFixed(1) + ',' + Y1 + 'Z';
-				areaLayer.appendChild(svgNode('path', { d: areaD, fill: series[1] }));
-			}
-			lineLayer.appendChild(svgNode('path', {
-				d: lineD,
-				fill: 'none',
-				stroke: series[2],
-				'stroke-width': 2.2,
-				'stroke-linejoin': 'round',
-				'stroke-linecap': 'round'
-			}));
-			if (!isToday) {
-				// 7-day curve: show crisp anchor dots on every day for effortless date alignment
-				pts.forEach(function(pt) {
-					lineLayer.appendChild(svgNode('circle', {
-						cx: pt.x.toFixed(1),
-						cy: pt.y.toFixed(1),
-						r: 3.6,
-						fill: series[2],
-						stroke: 'var(--mf-card)',
-						'stroke-width': 2
-					}));
-				});
-			} else if (pts.length === 1) {
-				lineLayer.appendChild(svgNode('circle', { cx: pts[0].x.toFixed(1), cy: pts[0].y.toFixed(1), r: 3.2, fill: series[2] }));
-			}
-		});
-		lineLayer.appendChild(guideLine);
-		lineLayer.appendChild(dotRx);
-		lineLayer.appendChild(dotTx);
-
-		rows.forEach(function(pair, i) {
-			var cx = X0 + slotW * (i + 0.5);
-			if (labels[i]) {
-				var xl = svgNode('text', {
-					x: cx.toFixed(1),
-					y: 204,
-					'font-size': 11,
-					'text-anchor': 'middle',
-					fill: i === curIdx ? 'var(--mf-ink)' : 'var(--mf-muted)',
-					'font-weight': i === curIdx ? '650' : '400'
-				});
-				xl.textContent = labels[i];
-				axisLayer.appendChild(xl);
-			}
-			var hit = svgNode('rect', {
-				x: (X0 + slotW * i).toFixed(1),
-				y: Y0 - 4,
-				width: slotW.toFixed(1),
-				height: H + 30,
-				fill: 'transparent',
-				class: 'mf-bar-hover-slot'
-			});
-			function focusSlot() {
-				guideLine.setAttribute('x1', cx.toFixed(1));
-				guideLine.setAttribute('x2', cx.toFixed(1));
-				guideLine.style.display = '';
-				if (i <= lastActive) {
-					dotRx.setAttribute('cx', cx.toFixed(1));
-					dotRx.setAttribute('cy', rxPts[i].y.toFixed(1));
-					dotTx.setAttribute('cx', cx.toFixed(1));
-					dotTx.setAttribute('cy', txPts[i].y.toFixed(1));
-					dotRx.style.display = '';
-					dotTx.style.display = '';
-				} else {
-					dotRx.style.display = 'none';
-					dotTx.style.display = 'none';
-				}
-				showTipAt(i, cx, pair[0], pair[1]);
-			}
-			hit.addEventListener('mouseenter', focusSlot);
-			hit.addEventListener('click', focusSlot);
-			lineLayer.appendChild(hit);
-		});
-
-		if (peak <= 0) {
-			var emptyNote = svgNode('text', { x: 380, y: 102, 'font-size': 12, 'text-anchor': 'middle', fill: 'var(--mf-muted)' });
-			emptyNote.textContent = isToday ? '今日按小时统计已启动，随家庭流量自动累积' : '近 7 天统计已启动，随家庭流量自动累积';
-			axisLayer.appendChild(emptyNote);
-		}
-
-		svg.onmouseleave = function() {
-			guideLine.style.display = 'none';
-			dotRx.style.display = 'none';
-			dotTx.style.display = 'none';
-			tooltip.style.display = 'none';
-		};
+	function pair(label, node) {
+		return add(el('span', 'mf-cell-pair'), [el('span', '', label), node]);
 	}
-
-	function update(samples, seconds) {
-		state.mode = 'line';
-		state.barSig = null;
-		svg.onmouseleave = null;
-		state.samples = samples;
-		state.seconds = seconds;
-		svg.setAttribute('aria-label', '最近 ' + (seconds / 60) + ' 分钟上下行流量曲线');
-
-		gridLayer.replaceChildren();
-		areaLayer.replaceChildren();
-		lineLayer.replaceChildren();
-		axisLayer.replaceChildren();
-
-		var valid = samples.filter(function(s) { return s.rx != null; });
-		if (!valid.length) {
-			var emptyText = svgNode('text', { x: 360, y: 108, 'font-size': 13, 'text-anchor': 'middle', fill: 'var(--mf-muted)' });
-			emptyText.textContent = '正在采集真实流量…';
-			axisLayer.appendChild(emptyText);
-			hideHover();
-			return;
+	var operator = value(_('运营商'));
+	var logo = panel.querySelector('.cmodem-cellular-logo');
+	if (logo) operator.prepend(logo.cloneNode(true));
+	var rates = panel.querySelectorAll('.cmodem-cellular-rate b');
+	var rows = [
+		line([operator, value(_('网络注册类型')), pair('载波', value(_('频段')))]),
+		line([el('span', '', '网络签约速率'),
+			pair('上行', el('strong', '', rates[1] ? rates[1].textContent : '—')),
+			pair('下行', el('strong', '', rates[0] ? rates[0].textContent : '—')),
+			pair('QCI', value(_('QCI等级')))])
+	];
+	['RSRP', 'SINR', 'RSRQ', 'RSSI'].forEach(function(key) {
+		var fill = fields[key] && fields[key].querySelector('.cmodem-cellular-meter-fill');
+		var bar = el('div', 'mf-cell-fill');
+		if (fill) {
+			bar.style.width = fill.style.width;
+			bar.classList.add(fill.classList.contains('good') ? 'good' : fill.classList.contains('bad') ? 'bad' : 'warn');
 		}
-
-		var end = samples[samples.length - 1].time;
-		var start = end - seconds;
-		var inWindow = valid.filter(function(s) { return s.time >= start; });
-		var peakBytes = inWindow.length
-			? Math.max.apply(null, inWindow.map(function(s) { return Math.max(s.rx || 0, s.tx || 0); }))
-			: 0;
-		var peakMbps = peakBytes * 8 / 1e6;
-		var max = peakMbps <= 0.5 ? 1
-			: peakMbps <= 2 ? 2
-			: peakMbps <= 5 ? 5
-			: peakMbps <= 10 ? 10
-			: peakMbps <= 100 ? Math.ceil(peakMbps / 10) * 10
-			: peakMbps <= 400 ? Math.ceil(peakMbps / 40) * 40
-			: Math.ceil(peakMbps / 100) * 100;
-
-		state.start = start;
-		state.end = end;
-		state.max = max;
-		setAxisLeft(max >= 1000 ? 62 : (max >= 100 ? 65 : 58));
-
-		// Horizontal dashed grid + Y labels
-		for (var i = 0; i < 5; i++) {
-			var y = Y0 + (i / 4) * H;
-			gridLayer.appendChild(svgNode('line', {
-				x1: X0,
-				x2: X1,
-				y1: y.toFixed(1),
-				y2: y.toFixed(1),
-				stroke: 'var(--mf-border)',
-				'stroke-dasharray': i === 4 ? '' : '3,3',
-				'stroke-width': 1
-			}));
-			var labelVal = max * (1 - i / 4);
-			var labelText;
-			if (labelVal >= 1000) {
-				var gbps = labelVal / 1000;
-				labelText = (gbps >= 10 ? Math.round(gbps) : gbps.toFixed(1).replace(/\.0$/, '')) + ' Gbps';
-			} else {
-				labelText = (max <= 2 ? labelVal.toFixed(1) : Math.round(labelVal)) + ' Mbps';
-			}
-			var t = svgNode('text', { x: X0 - 8, y: (y + 4).toFixed(1), 'font-size': 11, 'text-anchor': 'end', fill: 'var(--mf-muted)' });
-			t.textContent = labelText;
-			axisLayer.appendChild(t);
-		}
-
-		// Split into continuous segments and render area + stroke
-		var gapLimit = Math.max(15, seconds / 20);
-		['rx', 'tx'].forEach(function(key) {
-			var segments = [];
-			var seg = [];
-			samples.forEach(function(s) {
-				if (s.time < start || s[key] == null) {
-					if (seg.length) {
-						segments.push(seg);
-						seg = [];
-					}
-					return;
-				}
-				if (seg.length && (s.time - seg[seg.length - 1].time) > gapLimit) {
-					segments.push(seg);
-					seg = [];
-				}
-				seg.push(s);
-			});
-			if (seg.length)
-				segments.push(seg);
-
-			segments.forEach(function(pts) {
-				var lineD = '';
-				var firstX = 0, lastX = 0;
-				pts.forEach(function(s, idx) {
-					var x = X0 + ((s.time - start) / seconds) * W;
-					var y = calcY(s[key]);
-					if (idx === 0)
-						firstX = x;
-					lastX = x;
-					lineD += (idx === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1);
-				});
-				if (pts.length >= 2) {
-					var areaD = lineD + 'L' + lastX.toFixed(1) + ',' + Y1 + 'L' + firstX.toFixed(1) + ',' + Y1 + 'Z';
-					areaLayer.appendChild(svgNode('path', {
-						d: areaD,
-						fill: key === 'rx' ? 'url(#mf-grad-down)' : 'url(#mf-grad-up)'
-					}));
-				}
-				lineLayer.appendChild(svgNode('path', {
-					d: lineD,
-					fill: 'none',
-					stroke: key === 'rx' ? 'var(--mf-down)' : 'var(--mf-up)',
-					'stroke-width': 2.2,
-					'stroke-linejoin': 'round',
-					'stroke-linecap': 'round'
-				}));
-			});
-		});
-
-		// X-axis clock labels
-		var ticks = 5;
-		for (var k = 0; k <= ticks; k++) {
-			var txPos = X0 + (k / ticks) * W;
-			var ts = Math.round(start + (k / ticks) * seconds);
-			var anchor = k === 0 ? 'start' : (k === ticks ? 'end' : 'middle');
-			var xLabel = svgNode('text', {
-				x: txPos.toFixed(1),
-				y: 204,
-				'font-size': 11,
-				'text-anchor': anchor,
-				fill: 'var(--mf-muted)'
-			});
-			xLabel.textContent = formatClock(ts, false);
-			axisLayer.appendChild(xLabel);
-		}
-
-		if (state.hoverX != null)
-			updateHover(state.hoverX);
-	}
-
-	return { update: update, updateBars: updateBars };
+		rows.push(line([el('span', 'mf-cell-key', key), add(el('div', 'mf-cell-track'), [bar]), value(key)]));
+	});
+	rows.push(line([el('span', '', '已用流量'), value(_('已用流量'))]));
+	return rows;
 }
 
 function mount(root, api) {
@@ -839,7 +342,6 @@ function mount(root, api) {
 	var lastWanDevice = null;
 	var selectedWanName = null;
 	var samples = [];
-	var trafficView = '15m'; // '15m' | 'today' | '7d'
 	var showAllDevices = false;
 	var clientTabMode = 'online'; // 'online' | 'offline'
 	var clientSortMode = 'rate'; // 'rate' | 'traffic' | 'name' (#36)
@@ -865,11 +367,8 @@ function mount(root, api) {
 	var selectedMac = null;
 	var connModal = null;
 	var deviceDrawer = null;
-	var updateChecked = false;
-	var updateModal = null;
 	var settingsModal = null;
 	var settingsEpoch = 0;
-	var latestUpdateInfo = null;
 
 	var css = document.createElement('link');
 	css.rel = 'stylesheet';
@@ -899,8 +398,6 @@ function mount(root, api) {
 			closeSortMenu();
 			if (settingsModal && settingsModal.isOpen())
 				(settingsModal.handleEscape ? settingsModal.handleEscape() : settingsModal.close());
-			else if (updateModal && updateModal.isOpen())
-				updateModal.close();
 			else if (connModal && connModal.isOpen())
 				(connModal.handleEscape ? connModal.handleEscape() : connModal.close());
 			else if (deviceDrawer && deviceDrawer.isOpen())
@@ -937,40 +434,12 @@ function mount(root, api) {
 		window.removeEventListener('maofan-open-settings', onOpenSettingsEvent);
 		if (settingsModal)
 			settingsModal.close();
-		if (updateModal)
-			updateModal.close();
 		if (connModal && connModal.destroy)
 			connModal.destroy();
 		else if (connModal)
 			connModal.close();
 		if (deviceDrawer)
 			deviceDrawer.close();
-	}
-
-	function normalizeUpdatePayload(raw) {
-		if (!raw || typeof raw !== 'object')
-			return null;
-		var ver = String(raw.version || raw.tag_name || '').trim().replace(/^v/i, '');
-		if (!ver)
-			return null;
-		var notes = [];
-		if (Array.isArray(raw.notes)) {
-			notes = raw.notes.filter(Boolean).map(String);
-		} else if (typeof raw.body === 'string' && raw.body.trim()) {
-			notes = raw.body.split(/\r?\n/).map(function(line) {
-				return line.replace(/^\s*[-*•]\s*/, '').trim();
-			}).filter(Boolean).slice(0, 8);
-		}
-		var date = String(raw.date || (raw.published_at ? String(raw.published_at).slice(0, 10) : '') || '').trim();
-		var releaseUrl = String(raw.release_url || raw.html_url || '').trim();
-		var installCmd = String(raw.install_cmd || '').trim();
-		return {
-			version: ver,
-			date: date,
-			notes: notes,
-			release_url: /^https?:\/\//i.test(releaseUrl) ? releaseUrl : '',
-			install_cmd: installCmd
-		};
 	}
 
 	function copyText(text) {
@@ -1011,308 +480,6 @@ function mount(root, api) {
 			});
 		}
 		return Promise.resolve(fallbackCopy());
-	}
-
-	function selectElementText(node) {
-		try {
-			var range = document.createRange();
-			range.selectNodeContents(node);
-			var sel = window.getSelection();
-			if (sel) {
-				sel.removeAllRanges();
-				sel.addRange(range);
-			}
-		} catch (e) {}
-	}
-
-	function createUpdateModal() {
-		var openState = false;
-		var currentInfo = null;
-		var upgrading = false;
-		var pollTimer = null;
-		var reloadTimer = null;
-		var backdrop = el('div', 'mf-overlay-backdrop mf-modal-backdrop');
-		backdrop.style.display = 'none';
-
-		var modal = el('div', 'mf-modal mf-update-modal');
-		modal.setAttribute('role', 'dialog');
-		modal.setAttribute('aria-modal', 'true');
-		modal.setAttribute('aria-label', '发现新版本');
-
-		var titleEl = el('h3', '', '发现新版本');
-		var closeBtn = el('button', 'mf-icon-btn');
-		closeBtn.type = 'button';
-		closeBtn.setAttribute('aria-label', '关闭');
-		closeBtn.appendChild(icon('close', 'mf-ico'));
-		var head = add(el('div', 'mf-modal-head'), [
-			add(el('div', 'mf-modal-title-wrap'), [titleEl]),
-			closeBtn
-		]);
-
-		var verBadge = el('span', 'mf-badge-sm ok', '');
-		var dateEl = el('span', 'mf-note', '');
-		var notesList = el('ul', 'mf-upd-notes');
-
-		// Web online upgrade controls & live progress panel
-		var mirrorCheck = document.createElement('input');
-		mirrorCheck.type = 'checkbox';
-		mirrorCheck.className = 'mf-set-checkbox';
-		mirrorCheck.checked = true;
-		var mirrorRow = add(el('label', 'mf-set-check-row mf-upg-mirror'), [
-			mirrorCheck,
-			el('span', '', '使用国内加速镜像（ghfast.top，失败自动切换直连）')
-		]);
-
-		var upgStageEl = el('span', 'mf-upg-stage', '');
-		var upgPctEl = el('strong', 'mf-upg-pct', '0%');
-		var upgFillEl = el('div', 'mf-bar-fill mf-bar-down');
-		var upgLogEl = el('pre', 'mf-upg-log', '');
-		var upgBox = add(el('div', 'mf-upg-box'), [
-			add(el('div', 'mf-upg-head'), [upgStageEl, upgPctEl]),
-			add(el('div', 'mf-bar-track mf-upg-bar'), [upgFillEl]),
-			upgLogEl
-		]);
-		upgBox.style.display = 'none';
-
-		var cmdLabel = el('div', 'mf-upg-cmd-label', '或通过 SSH 手动升级：');
-		var cmdBox = el('div', 'mf-upd-cmd-box');
-		var cmdCode = el('code', 'mf-upd-cmd-code', '');
-		var copyCmdBtn = el('button', 'mf-btn mf-btn-xs', '复制');
-		copyCmdBtn.type = 'button';
-		add(cmdBox, [cmdCode, copyCmdBtn]);
-		var cmdWrap = add(el('div', 'mf-upg-cmd-wrap'), [cmdLabel, cmdBox]);
-		cmdWrap.style.display = 'none';
-
-		var body = add(el('div', 'mf-upd-body'), [
-			add(el('div', 'mf-upd-meta'), [verBadge, dateEl]),
-			notesList,
-			mirrorRow,
-			upgBox,
-			cmdWrap
-		]);
-
-		var ignoreBtn = el('button', 'mf-btn mf-btn-sm', '忽略此版本');
-		ignoreBtn.type = 'button';
-		var goLink = el('a', 'mf-btn mf-btn-sm mf-upd-go', '发布页 ↗');
-		goLink.target = '_blank';
-		goLink.rel = 'noreferrer';
-		var upgBtn = el('button', 'mf-btn mf-btn-sm mf-primary', '立即在线升级');
-		upgBtn.type = 'button';
-		var foot = add(el('div', 'mf-upd-foot mf-upg-foot'), [
-			add(el('div', 'mf-upg-foot-left'), [ignoreBtn, goLink]),
-			upgBtn
-		]);
-
-		add(modal, [head, body, foot]);
-		backdrop.appendChild(modal);
-		root.appendChild(backdrop);
-
-		function stopPolling() {
-			clearTimeout(pollTimer);
-			pollTimer = null;
-		}
-
-		function setUpgradingUI(active) {
-			upgrading = !!active;
-			mirrorCheck.disabled = upgrading;
-			ignoreBtn.disabled = upgrading;
-			upgBtn.disabled = upgrading;
-		}
-
-		function renderUpgradeState(st) {
-			if (!st || st.state === 'idle')
-				return;
-			upgBox.style.display = '';
-			var pct = Math.max(0, Math.min(100, Number(st.percent) || 0));
-			setText(upgStageEl, st.message || (st.state === 'running' ? '正在执行在线升级…' : ''));
-			setText(upgPctEl, pct + '%');
-			upgFillEl.style.width = pct + '%';
-			if (st.log) {
-				upgLogEl.textContent = st.log;
-				upgLogEl.style.display = '';
-				upgLogEl.scrollTop = upgLogEl.scrollHeight;
-			} else {
-				upgLogEl.style.display = 'none';
-			}
-
-			if (st.state === 'running') {
-				setUpgradingUI(true);
-				upgBox.className = 'mf-upg-box is-running';
-				upgFillEl.className = 'mf-bar-fill mf-bar-down';
-				setText(upgBtn, '升级中…');
-				clearTimeout(pollTimer);
-				pollTimer = setTimeout(pollUpgradeStatus, 1000);
-			} else if (st.state === 'done') {
-				stopPolling();
-				setUpgradingUI(false);
-				upgBox.className = 'mf-upg-box is-done';
-				upgFillEl.className = 'mf-bar-fill mf-bar-ok';
-				upgFillEl.style.width = '100%';
-				setText(upgPctEl, '100%');
-				setText(upgBtn, '立即刷新页面');
-				upgBtn.onclick = function() {
-					clearTimeout(reloadTimer);
-					window.location.reload();
-				};
-				try {
-					localStorage.removeItem('maofan-update-cache');
-					localStorage.removeItem('maofan-update-dismissed');
-				} catch (e) {}
-				clearTimeout(reloadTimer);
-				reloadTimer = setTimeout(function() {
-					window.location.reload();
-				}, 3200);
-			} else if (st.state === 'error') {
-				stopPolling();
-				setUpgradingUI(false);
-				upgBox.className = 'mf-upg-box is-err';
-				upgFillEl.className = 'mf-bar-fill mf-bar-danger';
-				setText(upgBtn, '重试在线升级');
-				upgBtn.onclick = startOnlineUpgrade;
-			}
-		}
-
-		async function pollUpgradeStatus() {
-			if (!openState || !api.upgradeStatus)
-				return;
-			try {
-				var st = await api.upgradeStatus();
-				if (!openState)
-					return;
-				if (st && st.ok !== false)
-					renderUpgradeState(st);
-			} catch (e) {
-				if (upgrading && openState) {
-					// During rpcd reload right at completion, keep polling gently
-					clearTimeout(pollTimer);
-					pollTimer = setTimeout(pollUpgradeStatus, 1500);
-				}
-			}
-		}
-
-		async function startOnlineUpgrade() {
-			if (upgrading || !api.upgradeStart)
-				return;
-			clearTimeout(reloadTimer);
-			setUpgradingUI(true);
-			upgBox.style.display = '';
-			upgBox.className = 'mf-upg-box is-running';
-			upgFillEl.className = 'mf-bar-fill mf-bar-down';
-			upgFillEl.style.width = '8%';
-			setText(upgPctEl, '8%');
-			setText(upgStageEl, '正在启动后台升级任务…');
-			upgLogEl.textContent = '';
-			upgLogEl.style.display = 'none';
-			setText(upgBtn, '升级中…');
-			try {
-				var res = await api.upgradeStart({
-					use_mirror: !!mirrorCheck.checked,
-					target: (currentInfo && currentInfo.version) ? currentInfo.version : ''
-				});
-				if (!res || res.ok === false)
-					throw Error((res && res.error) || '无法启动在线升级');
-				clearTimeout(pollTimer);
-				pollTimer = setTimeout(pollUpgradeStatus, 700);
-			} catch (e) {
-				renderUpgradeState({
-					state: 'error',
-					percent: 0,
-					message: '启动失败：' + (e.message || e),
-					log: ''
-				});
-			}
-		}
-
-		upgBtn.onclick = startOnlineUpgrade;
-
-		function close() {
-			if (!openState)
-				return;
-			openState = false;
-			stopPolling();
-			backdrop.classList.remove('is-open');
-			setTimeout(function() {
-				if (!openState)
-					backdrop.style.display = 'none';
-			}, 180);
-		}
-
-		closeBtn.onclick = close;
-		backdrop.onclick = function(ev) {
-			if (ev.target === backdrop && !upgrading)
-				close();
-		};
-
-		copyCmdBtn.onclick = function() {
-			var txt = cmdCode.textContent || '';
-			if (!txt)
-				return;
-			copyText(txt).then(function(ok) {
-				if (ok) {
-					setText(copyCmdBtn, '已复制 ✓');
-				} else {
-					selectElementText(cmdCode);
-					setText(copyCmdBtn, '请手动复制');
-				}
-				setTimeout(function() { setText(copyCmdBtn, '复制'); }, 1800);
-			});
-		};
-
-		ignoreBtn.onclick = function() {
-			if (latestUpdateInfo && latestUpdateInfo.version) {
-				try { localStorage.setItem('maofan-update-dismissed', latestUpdateInfo.version); } catch (e) {}
-			}
-			if (ui && ui.updatePill)
-				ui.updatePill.style.display = 'none';
-			close();
-		};
-
-		return {
-			open: function(info) {
-				if (!info)
-					return;
-				currentInfo = info;
-				var canOnline = !!(api.upgradeStart && api.upgradeStatus);
-				mirrorRow.style.display = canOnline ? '' : 'none';
-				upgBtn.style.display = canOnline ? '' : 'none';
-				if (!upgrading) {
-					upgBox.style.display = 'none';
-					setText(upgBtn, '立即在线升级');
-					upgBtn.onclick = startOnlineUpgrade;
-				}
-				setText(verBadge, 'v' + VERSION + ' → v' + info.version);
-				setText(dateEl, info.date ? ('发布于 ' + info.date) : '');
-				var lis = (info.notes && info.notes.length ? info.notes : ['包含界面优化与问题修复，建议升级到最新版本。']).map(function(item) {
-					return el('li', '', item);
-				});
-				notesList.replaceChildren.apply(notesList, lis);
-				if (info.install_cmd) {
-					setText(cmdCode, info.install_cmd);
-					cmdWrap.style.display = '';
-				} else {
-					cmdWrap.style.display = 'none';
-				}
-				if (info.release_url) {
-					goLink.href = info.release_url;
-					goLink.style.display = '';
-				} else {
-					goLink.style.display = 'none';
-				}
-				openState = true;
-				backdrop.style.display = 'flex';
-				requestAnimationFrame(function() {
-					backdrop.classList.add('is-open');
-				});
-				if (canOnline) {
-					api.upgradeStatus().then(function(st) {
-						if (openState && st && st.state === 'running')
-							renderUpgradeState(st);
-					}).catch(function() {});
-				}
-			},
-			close: close,
-			isOpen: function() { return openState; }
-		};
 	}
 
 	function createSettingsModal() {
@@ -1387,14 +554,6 @@ function mount(root, api) {
 			o.textContent = opt[1];
 			wpSelect.appendChild(o);
 		});
-
-		var updCheck = document.createElement('input');
-		updCheck.type = 'checkbox';
-		updCheck.className = 'mf-set-checkbox';
-		var updLabel = add(el('label', 'mf-set-check-row'), [
-			updCheck,
-			el('span', '', '开启静默版本更新提醒（每 24 小时检查一次）')
-		]);
 
 		var exportBtn = el('button', 'mf-set-link-btn', '下载备份');
 		exportBtn.type = 'button';
@@ -1564,7 +723,6 @@ function mount(root, api) {
 			makeField('温度显示方式', [tempSelect]),
 			makeField('自定义品牌标题', [brandInput]),
 			makeField('登录页壁纸模式', [wpSelect]),
-			updLabel,
 			backupRow,
 			msgEl
 		]);
@@ -1576,7 +734,7 @@ function mount(root, api) {
 			d: 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z'
 		}));
 		var ghLink = el('a', 'mf-set-link mf-set-gh');
-		ghLink.href = 'https://github.com/huladabang/luci-theme-maofan';
+		ghLink.href = 'https://github.com/yaoyue12548/luci-theme-maofan';
 		ghLink.target = '_blank';
 		ghLink.rel = 'noreferrer';
 		ghLink.title = '查看 MaoFan 主题 GitHub 项目主页';
@@ -1600,12 +758,8 @@ function mount(root, api) {
 		sponsorLink.setAttribute('aria-label', '赞赏支持');
 		sponsorLink.appendChild(heartSvg);
 
-		var checkUpdBtn = el('button', 'mf-set-link-btn', '检查更新');
-		checkUpdBtn.type = 'button';
 		var footMeta = add(el('div', 'mf-set-foot-meta'), [
 			add(el('span', 'mf-set-ver-group'), [ghLink, verMeta]),
-			el('span', 'mf-set-sep', '·'),
-			checkUpdBtn,
 			el('span', 'mf-set-sep', '·'),
 			sponsorLink
 		]);
@@ -1618,34 +772,6 @@ function mount(root, api) {
 			footMeta,
 			add(el('div', 'mf-set-foot-actions'), [cancelBtn, saveBtn])
 		]);
-
-		checkUpdBtn.onclick = async function() {
-			if (checkUpdBtn.disabled)
-				return;
-			checkUpdBtn.disabled = true;
-			setText(checkUpdBtn, '检查中…');
-			setMsg('', false);
-			try {
-				var updUrl = (latest && latest.update && latest.update.url) || 'https://mao.fan/openwrt/theme/latest.json';
-				var info = await fetchUpdateInfo(updUrl);
-				if (!info)
-					throw Error('未能解析版本信息');
-				if (core.compareVersion(info.version, VERSION) > 0) {
-					try { localStorage.removeItem('maofan-update-dismissed'); } catch (e) {}
-					applyUpdateInfo(info);
-					close();
-					if (updateModal)
-						updateModal.open(info);
-				} else {
-					setMsg('当前已是最新版本 v' + VERSION, false);
-				}
-			} catch (e) {
-				setMsg('检查更新失败，请确认外网连接后重试', true);
-			} finally {
-				checkUpdBtn.disabled = false;
-				setText(checkUpdBtn, '检查更新');
-			}
-		};
 
 		add(modal, [head, body, foot]);
 		backdrop.appendChild(modal);
@@ -1717,7 +843,6 @@ function mount(root, api) {
 			brandInput.value = st.brand_title || '';
 			var wm = st.wallpaper_mode || 'bing';
 			wpSelect.value = (wm === 'local' || wm === 'gradient') ? wm : 'bing';
-			updCheck.checked = st.update_check !== false;
 		}
 
 		function applySettings(st) {
@@ -1767,7 +892,6 @@ function mount(root, api) {
 					temp_layout: tempSelect.value === 'stack' ? 'stack' : 'grid',
 					brand_title: String(brandInput.value || '').trim(),
 					wallpaper_mode: wpSelect.value || 'bing',
-					update_check: !!updCheck.checked
 				});
 				if (!res || res.ok === false)
 					throw Error((res && res.error) || '保存失败');
@@ -1813,90 +937,6 @@ function mount(root, api) {
 		};
 	}
 
-	function applyUpdateInfo(info) {
-		if (!info || !ui || !ui.updatePill)
-			return;
-		if (core.compareVersion(info.version, VERSION) <= 0) {
-			ui.updatePill.style.display = 'none';
-			return;
-		}
-		var dismissed = '';
-		try { dismissed = localStorage.getItem('maofan-update-dismissed') || ''; } catch (e) {}
-		if (dismissed === info.version) {
-			ui.updatePill.style.display = 'none';
-			return;
-		}
-		latestUpdateInfo = info;
-		setText(ui.updatePill, '新版本 v' + info.version + ' ↑');
-		ui.updatePill.style.display = '';
-	}
-
-	function fetchUpdateInfo(url) {
-		if (typeof fetch !== 'function' || !/^https?:\/\//i.test(String(url || '').trim()))
-			return Promise.reject(Error('无法请求更新源'));
-		var cleanUrl = String(url).trim();
-		var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-		var tId = ctrl ? setTimeout(function() { ctrl.abort(); }, 4500) : null;
-		return fetch(cleanUrl, {
-			method: 'GET',
-			cache: 'no-store',
-			signal: ctrl ? ctrl.signal : undefined
-		}).then(function(resp) {
-			if (!resp.ok)
-				throw Error('HTTP ' + resp.status);
-			return resp.json();
-		}).then(function(data) {
-			var info = normalizeUpdatePayload(data);
-			try {
-				localStorage.setItem('maofan-update-cache', JSON.stringify({
-					url: cleanUrl,
-					ts: Date.now(),
-					info: info
-				}));
-			} catch (e) {}
-			return info;
-		}).finally(function() {
-			if (tId)
-				clearTimeout(tId);
-		});
-	}
-
-	function maybeCheckUpdate(cfgObj) {
-		if (updateChecked || !cfgObj || cfgObj.enabled === false || !cfgObj.url)
-			return;
-		updateChecked = true;
-		var url = String(cfgObj.url).trim();
-		if (!/^https?:\/\//i.test(url))
-			return;
-
-		var nowMs = Date.now();
-		try {
-			var cachedRaw = localStorage.getItem('maofan-update-cache');
-			if (cachedRaw) {
-				var cached = JSON.parse(cachedRaw);
-				if (cached && cached.url === url && (nowMs - (cached.ts || 0)) < 86400000) {
-					if (cached.info)
-						applyUpdateInfo(cached.info);
-					return;
-				}
-			}
-		} catch (e) {}
-
-		if (typeof fetch !== 'function')
-			return;
-
-		setTimeout(function() {
-			if (stopped)
-				return;
-			fetchUpdateInfo(url).then(function(info) {
-				if (info && !stopped)
-					applyUpdateInfo(info);
-			}).catch(function() {
-				// Quietly ignore offline / 404 / timeout without disturbing the user
-			});
-		}, 1500);
-	}
-
 	async function triggerNat() {
 		try {
 			await api.nat();
@@ -1915,17 +955,8 @@ function mount(root, api) {
 
 		root.replaceChildren();
 
-		// Top bar: Model + optional Update Pill + Reboot
 		var modelEl = el('strong', 'mf-model', 'OpenWrt');
-		var updatePill = el('button', 'mf-update-pill', '');
-		updatePill.type = 'button';
-		updatePill.style.display = 'none';
-		updatePill.title = '查看新版本更新说明';
-		updatePill.onclick = function() {
-			if (latestUpdateInfo && updateModal)
-				updateModal.open(latestUpdateInfo);
-		};
-		var topLeft = add(el('div', 'mf-top-left'), [modelEl, updatePill]);
+		var topLeft = add(el('div', 'mf-top-left'), [modelEl]);
 		var rebootBtn = button('重启路由器', async function() {
 			try {
 				await api.reboot();
@@ -2050,42 +1081,12 @@ function mount(root, api) {
 		var hwPortsRow = add(el('div', 'mf-hwports-row'), [ethStripEl, portsDivider, usbStripEl]);
 		add(portsCard, [portsCardHead, hwPortsRow]);
 
-		// Traffic chart card (5m / 15m real-time rate + Today 24h / 7-day whole-home totals)
-		var trafficCard = el('section', 'mf-card mf-equal-card');
-		var trafficSubEl = el('span', 'mf-title-sub', '');
-		trafficSubEl.style.display = 'none';
-		var trafficHeadLeft = add(el('div', 'mf-card-title-left'), [
-			icon('chart', 'mf-card-ico mf-down'),
-			el('h3', '', '实时流量'),
-			trafficSubEl
+		var cellularBody = el('div', 'mf-cell-body', '正在读取蜂窝数据…');
+		var cellularCard = add(el('section', 'mf-card mf-equal-card'), [
+			add(el('div', 'mf-card-title-left'), [icon('chart', 'mf-card-ico mf-down'), el('h3', '', '蜂窝数据')]),
+			cellularBody
 		]);
-		var trafficViewBtns = {};
-		function makeTrafficBtn(key, label) {
-			var b = el('button', 'mf-seg-btn' + (key === '15m' ? ' is-active' : ''), label);
-			b.type = 'button';
-			b.onclick = function() {
-				trafficView = key;
-				renderTrafficChart();
-			};
-			trafficViewBtns[key] = b;
-			return b;
-		}
-		var trafficTools = add(el('div', 'mf-traffic-tools'), [
-			add(el('span', 'mf-legend-pair'), [
-				add(el('span', 'mf-legend-chip'), [el('i', 'mf-line-mark down'), document.createTextNode('下载')]),
-				add(el('span', 'mf-legend-chip'), [el('i', 'mf-line-mark up'), document.createTextNode('上传')])
-			]),
-			add(el('div', 'mf-seg'), [
-				makeTrafficBtn('15m', '15 分钟'),
-				makeTrafficBtn('today', '今日'),
-				makeTrafficBtn('7d', '7 天')
-			])
-		]);
-		var chartWrap = el('div', 'mf-chart-wrap');
-		var chartCtrl = createTrafficChart(chartWrap);
-		add(trafficCard, [add(el('div', 'mf-card-head'), [trafficHeadLeft, trafficTools]), chartWrap]);
 
-		// Internet info card (aligned strictly to match Traffic chart height)
 		var internetCard = el('section', 'mf-card mf-equal-card mf-internet-card');
 		var wanTabsEl = el('div', 'mf-seg mf-seg-xs mf-wan-tabs');
 		wanTabsEl.style.display = 'none';
@@ -2365,7 +1366,7 @@ function mount(root, api) {
 		]);
 
 		var rowMid = add(el('div', 'mf-row-mid'), [
-			trafficCard,
+			cellularCard,
 			internetCard
 		]);
 		var rowBottom = add(el('div', 'mf-row-bottom is-aligned'), [
@@ -2379,7 +1380,6 @@ function mount(root, api) {
 			icon: icon,
 			guessIcon: guessDeviceIcon
 		};
-		updateModal = createUpdateModal();
 		settingsModal = createSettingsModal();
 		connModal = overlays.createConnectionsModal(root, api, overlayHelpers);
 		deviceDrawer = overlays.createDeviceDrawer(root, api, overlayHelpers, {
@@ -2400,7 +1400,6 @@ function mount(root, api) {
 
 		ui = {
 			modelEl: modelEl,
-			updatePill: updatePill,
 			statusEl: statusEl,
 			statusDot: statusDot,
 			statusWanText: statusWanText,
@@ -2428,9 +1427,7 @@ function mount(root, api) {
 			ethStripEl: ethStripEl,
 			portsDivider: portsDivider,
 			usbStripEl: usbStripEl,
-			trafficSubEl: trafficSubEl,
-			trafficViewBtns: trafficViewBtns,
-			chart: chartCtrl,
+			cellularBody: cellularBody,
 			wanTabsEl: wanTabsEl,
 			wanProtoPill: wanProtoPill,
 			wanProtoDot: wanProtoDot,
@@ -2484,25 +1481,18 @@ function mount(root, api) {
 		return ui;
 	}
 
-	function renderTrafficChart() {
-		if (!ui)
-			return;
-		Object.keys(ui.trafficViewBtns).forEach(function(k) {
-			ui.trafficViewBtns[k].classList.toggle('is-active', trafficView === k);
-		});
-		var stats = latest && latest.traffic_stats;
-		if (trafficView === 'today' || trafficView === '7d') {
-			var arr = trafficView === 'today'
-				? ((stats && stats.hourly) || [])
-				: ((stats && stats.daily) || []);
-			var sumAll = 0;
-			arr.forEach(function(p) { sumAll += (p[0] || 0) + (p[1] || 0); });
-			setText(ui.trafficSubEl, (trafficView === 'today' ? '今日共 ' : '7 天共 ') + core.bytes(sumAll));
-			ui.trafficSubEl.style.display = '';
-			ui.chart.updateBars(trafficView, stats);
-		} else {
-			ui.trafficSubEl.style.display = 'none';
-			ui.chart.update(samples, 900);
+	var cellularBusy = false;
+	async function refreshCellular() {
+		if (cellularBusy || stopped || document.hidden) return;
+		cellularBusy = true;
+		try {
+			var modem = await L.require('view.status.include.15_cmodem-cellular');
+			var data = await modem.load();
+			if (!stopped) ui.cellularBody.replaceChildren(...cellularRows(modem.render(data)));
+		} catch (err) {
+			if (!stopped) ui.cellularBody.textContent = '无法读取蜂窝数据，请检查 CModem 概览组件';
+		} finally {
+			cellularBusy = false;
 		}
 	}
 
@@ -2862,8 +1852,6 @@ function mount(root, api) {
 
 		var modelName = (s.board && s.board.model) || 'OpenWrt';
 		setText(ui.modelEl, modelName);
-		if (s.update)
-			maybeCheckUpdate(s.update);
 
 		var wanSummary = core.summarizeWans(s.wans, s.wan);
 		var isMultiWan = wanSummary.total > 1;
@@ -2987,7 +1975,7 @@ function mount(root, api) {
 		ui.natBtn.classList.toggle('is-spinning', !!s.nat_running);
 		ui.natCard.removeAttribute('title');
 
-		renderTrafficChart();
+		refreshCellular();
 
 		// Hardware ports full-width bar
 		updatePorts(s.ports, s.usb_ports);

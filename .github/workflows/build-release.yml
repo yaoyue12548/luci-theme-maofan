@@ -1,88 +1,61 @@
-name: Build maofan-stun & Release Assets
-
+name: OpenWrt IPK + APK
 on:
   push:
-    tags:
-      - 'v*'
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Release tag to upload assets to (optional, e.g. v1.0.0)'
-        required: false
-        default: ''
-
+    branches: [main]
+    paths:
+      - 'packages/luci-app-maofan/**'
+      - 'packages/luci-theme-maofan/**'
+      - 'packages/maofan-data/**'
+      - 'scripts/build-packages.py'
+      - '.github/workflows/build-release.yml'
 permissions:
   contents: write
-
+concurrency:
+  group: maofan-release
+  cancel-in-progress: false
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Zig 0.13.0 (musl cross-compiler)
-        uses: mlugg/setup-zig@v2
+      - uses: actions/checkout@v4
         with:
-          version: 0.13.0
-
-      - name: Run unit tests & lint
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for new package inputs
+        id: changes
         run: |
-          sh -n install.sh
-          sh -n packages/maofan-data/root/usr/libexec/maofan-upgrade.sh
-          node --check packages/luci-app-maofan/htdocs/luci-static/resources/maofan/core.js
-          node --check packages/luci-app-maofan/htdocs/luci-static/resources/maofan/dashboard.js
-          node --check packages/luci-app-maofan/htdocs/luci-static/resources/maofan/overlays.js
-          node --check packages/luci-app-maofan/htdocs/luci-static/resources/view/maofan/overview.js
-          node --check packages/luci-theme-maofan/htdocs/luci-static/maofan/theme.js
-          node --check packages/luci-theme-maofan/htdocs/luci-static/resources/menu-maofan.js
+          latest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          if [[ -n "$latest" ]]; then
+            git merge-base --is-ancestor HEAD "$latest" && exit 0
+            if git diff --quiet "$latest" HEAD -- packages/{luci-app-maofan,luci-theme-maofan,maofan-data} scripts/build-packages.py .github/workflows/build-release.yml; then
+              exit 0
+            else
+              test "$?" = 1
+            fi
+          fi
+          echo 'build=yes' >> "$GITHUB_OUTPUT"
+      - name: Test and package all three components
+        if: steps.changes.outputs.build == 'yes'
+        run: |
+          for file in $(find packages -name '*.js'); do node --check "$file"; done
+          sh -n packages/maofan-data/root/usr/libexec/rpcd/maofan
           python3 scripts/check-js.py
           node --test tests/core.test.mjs
-
-      - name: Build static musl maofan-stun for all OpenWrt architectures
-        run: |
-          mkdir -p release-assets
-          CFLAGS="-Os -s -static -Wall -Wextra -Werror -ffunction-sections -fdata-sections -Wl,--gc-sections"
-          SRC="packages/maofan-stun/src/maofan-stun.c"
-
-          zig cc -target aarch64-linux-musl   $CFLAGS "$SRC" -o release-assets/maofan-stun-linux-arm64
-          zig cc -target x86_64-linux-musl    $CFLAGS "$SRC" -o release-assets/maofan-stun-linux-amd64
-          zig cc -target x86-linux-musl       $CFLAGS "$SRC" -o release-assets/maofan-stun-linux-386
-          zig cc -target arm-linux-musleabi   $CFLAGS "$SRC" -o release-assets/maofan-stun-linux-armv7
-          zig cc -target mipsel-linux-musl    -msoft-float $CFLAGS "$SRC" -o release-assets/maofan-stun-linux-mipsel
-          zig cc -target mips-linux-musl      -msoft-float $CFLAGS "$SRC" -o release-assets/maofan-stun-linux-mips
-          zig cc -target riscv64-linux-musl   $CFLAGS "$SRC" -o release-assets/maofan-stun-linux-riscv64
-
-          chmod +x release-assets/maofan-stun-linux-*
-          ./release-assets/maofan-stun-linux-amd64 -V
-          file release-assets/maofan-stun-linux-*
-          ls -lh release-assets/maofan-stun-linux-*
-
-      - name: Build OpenWrt .ipk packages & SHA256SUMS.txt
-        run: |
-          python3 scripts/build-ipk.py
+          curl -fsSL --retry 3 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.12-r0.apk -o tools.apk
+          echo 'fcae260cc4d023fa49bb1f525e9acfd784fdce79d1f32aaf2d794835ada02932  tools.apk' | sha256sum -c -
+          tar xzf tools.apk sbin/apk.static
+          sudo env APK="$PWD/sbin/apk.static" GITHUB_RUN_NUMBER="$GITHUB_RUN_NUMBER" python3 scripts/build-packages.py
           python3 tests/check_packages.py
-          cp dist/*_all.ipk release-assets/
-          (cd release-assets && sha256sum *_all.ipk maofan-stun-linux-* > SHA256SUMS.txt)
-          cat release-assets/SHA256SUMS.txt
-
-      - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: maofan-release-assets
-          path: release-assets/*
-
-      - name: Upload assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          cd dist
+          test "$(ls -1 *.ipk | wc -l)" = 3
+          test "$(ls -1 *.apk | wc -l)" = 3
+          sha256sum *.ipk *.apk | sudo tee SHA256SUMS.txt
+      - name: Publish release
+        if: steps.changes.outputs.build == 'yes'
         run: |
-          TAG="${{ inputs.tag }}"
-          if [ -z "$TAG" ]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
-          else
-            gh release create "$TAG" release-assets/* --title "$TAG" --generate-notes
-          fi
+          version=$(sed -n 's/^PKG_VERSION:=//p' packages/luci-app-maofan/Makefile)
+          tag="v$version-r$GITHUB_RUN_NUMBER"
+          gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "MaoFan 蜂窝版 $tag" --notes 'OpenWrt 24.10 及较早的 ucode LuCI 版本选 IPK，25.12 及后续使用 apk 的版本选 APK。请下载同格式的 maofan-data、luci-app-maofan、luci-theme-maofan 三个包。蜂窝数据需要 CModem 概览组件。安装前请核对 SHA256SUMS.txt。'
