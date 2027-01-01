@@ -24,6 +24,7 @@ const DEVICE_INTERVAL = 30;
 const DEVICE_HISTORY_POINTS = 16;
 const DEVICE_TTL = 1800;
 const PING_INTERVAL = 15;
+const LATENCY_TARGET = 'www.baidu.com';
 const NAT_REFRESH_INTERVAL = 43200; // 12 hours (twice daily)
 const NAT_RETRY_COOLDOWN = 300;
 const WALLPAPER_PATH = '/tmp/maofan-wallpapers.json';
@@ -252,15 +253,16 @@ function probe_all_gateways(mono, wan_info) {
 	for (let w in (wan_info?.wans ?? [])) {
 		active[w.name] = true;
 		let gw = w.gateway;
-		if (!w.up || !gw || !match(gw, /^\d+\.\d+\.\d+\.\d+$/)) {
-			wan_latencies[w.name] = { ms: null, ip: null, miss: 0, last_mono: mono ?? 0 };
+		if (!w.up) {
+			wan_latencies[w.name] = { ms: null, ip: null, miss: 0, status: 'offline', last_mono: mono ?? 0 };
 			continue;
 		}
-		let st = wan_latencies[w.name] ?? { ms: null, ip: gw, miss: 0, last_mono: -PING_INTERVAL };
+		let st = wan_latencies[w.name] ?? { ms: null, ip: gw, miss: 0, status: 'pending', last_mono: -PING_INTERVAL };
 		if (st.ip != gw) {
 			st.ip = gw;
 			st.ms = null;
 			st.miss = 0;
+			st.status = 'pending';
 			st.last_mono = -PING_INTERVAL;
 		}
 		let ping_gap = st.miss >= 3 ? (PING_INTERVAL * 4) : PING_INTERVAL;
@@ -269,17 +271,19 @@ function probe_all_gateways(mono, wan_info) {
 			let iface_opt = (type(w.device) == 'string' && match(w.device, /^[A-Za-z0-9_.:-]{1,32}$/))
 				? ('-I ' + w.device + ' ')
 				: '';
-			let out = run_command('/bin/ping -c 1 -W 1 ' + iface_opt + gw + ' 2>/dev/null');
+			let out = run_command('/bin/ping -4 -c 1 -W 2 ' + iface_opt + LATENCY_TARGET + ' 2>/dev/null');
 			let m = match(out, /time[=<]([0-9.]+)\s*ms/);
 			if (m) {
 				st.ms = int((+m[1]) * 10.0 + 0.5) / 10.0;
 				st.miss = 0;
+				st.status = 'ok';
 			} else {
 				st.miss++;
-				if (st.miss >= 3)
-					st.ms = null;
+				st.ms = null;
+				st.status = 'timeout';
 			}
 		}
+		st.target = LATENCY_TARGET;
 		wan_latencies[w.name] = st;
 	}
 	for (let k in keys(wan_latencies)) {
@@ -788,7 +792,7 @@ function maybe_trigger_nat(now, mono, wan_info) {
 				need = true;
 				break;
 			}
-			if (wnat.error || !wnat.public_ip) {
+			if (wnat.error || !wnat.public_ip || wnat.method == 'https-ip') {
 				if ((now - (wnat.time ?? 0)) >= NAT_RETRY_COOLDOWN) {
 					need = true;
 					break;
@@ -851,7 +855,7 @@ function write_history(now, mono, primary_name) {
 	}
 	let exported_lat = {};
 	for (let name, st in wan_latencies)
-		exported_lat[name] = { ms: st.ms, ip: st.ip };
+		exported_lat[name] = { ms: st.ms, ip: st.ip, status: st.status, target: st.target };
 	let payload = {
 		version: 2,
 		updated: now,

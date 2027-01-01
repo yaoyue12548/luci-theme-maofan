@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import { cursor } from 'uci';
 import { connect } from 'ubus';
 import { discover_wans } from './wan.uc';
+import { is_ipv4_literal, is_public4, query_public_ipv4 } from './public-ip.uc';
 
 const STUN_BIN = '/usr/libexec/maofan-stun';
 
@@ -33,45 +34,6 @@ function u16(v) {
 
 function n16(s, i) {
 	return ord(s, i) * 256 + ord(s, i + 1);
-}
-
-function is_ipv4_literal(s) {
-	if (type(s) != 'string' || !match(s, /^\d+\.\d+\.\d+\.\d+$/))
-		return false;
-	for (let p in split(s, '.')) {
-		if (+p > 255)
-			return false;
-	}
-	return true;
-}
-
-function is_public4(ip) {
-	if (!is_ipv4_literal(ip))
-		return false;
-	let a = map(split(ip, '.'), v => +v);
-	let o0 = a[0], o1 = a[1], o2 = a[2];
-	if (o0 == 0 || o0 == 10 || o0 == 127 || o0 >= 224)
-		return false;
-	if (o0 == 100 && o1 >= 64 && o1 <= 127)
-		return false;
-	if (o0 == 169 && o1 == 254)
-		return false;
-	if (o0 == 172 && o1 >= 16 && o1 <= 31)
-		return false;
-	if (o0 == 192 && o1 == 0 && (o2 == 0 || o2 == 2))
-		return false;
-	if (o0 == 192 && o1 == 88 && o2 == 99)
-		return false;
-	if (o0 == 192 && o1 == 168)
-		return false;
-	// 198.18.0.0/15: benchmark / proxy Fake-IP pool
-	if (o0 == 198 && (o1 == 18 || o1 == 19))
-		return false;
-	if (o0 == 198 && o1 == 51 && o2 == 100)
-		return false;
-	if (o0 == 203 && o1 == 0 && o2 == 113)
-		return false;
-	return true;
 }
 
 // Resolve STUN server domain via public DoH when upstream router hijacks port-53 DNS to Fake-IP.
@@ -488,9 +450,24 @@ function probe_single_wan(w, candidates, has_bin, prev_entry) {
 	res.time = time();
 
 	// Keep existing valid NAT cache for the same WAN IP if this refresh failed transiently
-	if ((res.error || !res.public_ip) && type(prev_entry) == 'object' && !prev_entry.error && prev_entry.public_ip &&
+	if ((res.error || !res.public_ip) && type(prev_entry) == 'object' && !prev_entry.error && prev_entry.public_ip && prev_entry.method != 'https-ip' &&
 		prev_entry.wan_ip == res.wan_ip && prev_entry.device == res.device && prev_entry.server == res.server) {
 		return { entry: prev_entry, preserved: true };
+	}
+	// Socket ABI mismatches must not leave the public IPv4 field empty.
+	// HTTPS can identify the address, but cannot classify UDP NAT behavior.
+	if (w?.up && (res.error || !res.public_ip)) {
+		let fallback = query_public_ipv4(res.wan_ip, res.device);
+		if (fallback) {
+			res.stun_error = res.error;
+			delete res.error;
+			res.public_ip = fallback.ip;
+			res.actual_server = fallback.server;
+			res.method = 'https-ip';
+			res.type = 'unknown';
+			res.note = '已通过 HTTPS 获取公网 IPv4；STUN 不可用，无法判断 NAT 类型';
+			res.time = time();
+		}
 	}
 	return { entry: res, preserved: false };
 }

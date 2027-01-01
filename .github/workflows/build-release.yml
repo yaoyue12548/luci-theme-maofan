@@ -7,6 +7,7 @@ on:
       - 'packages/luci-theme-maofan/**'
       - 'packages/maofan-data/**'
       - 'scripts/build-packages.py'
+      - 'tests/**'
       - '.github/workflows/build-release.yml'
 permissions:
   contents: write
@@ -43,7 +44,7 @@ jobs:
           for file in $(find packages -name '*.js'); do node --check "$file"; done
           sh -n packages/maofan-data/root/usr/libexec/rpcd/maofan
           python3 scripts/check-js.py
-          node --test tests/core.test.mjs
+          node --test tests/*.test.mjs
           curl -fsSL --retry 3 https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.12-r0.apk -o tools.apk
           echo 'fcae260cc4d023fa49bb1f525e9acfd784fdce79d1f32aaf2d794835ada02932  tools.apk' | sha256sum -c -
           tar xzf tools.apk sbin/apk.static

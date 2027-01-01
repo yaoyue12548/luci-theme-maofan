@@ -1218,9 +1218,10 @@ if (!accounting_available && (
 
 let wans_out = [];
 for (let w in wan_info.wans) {
-	let wlat = (cache_valid && cache.wan_latencies?.[w.name]?.ip == w.gateway)
-		? cache.wan_latencies[w.name].ms
-		: ((cache_valid && w.name == iface && cache.gateway_latency_ip == w.gateway) ? cache.gateway_latency_ms : null);
+	let latency_cache = cache_valid && cache.wan_latencies?.[w.name]?.ip == w.gateway &&
+		cache.wan_latencies?.[w.name]?.target == 'www.baidu.com' ? cache.wan_latencies[w.name] : null;
+	let wlat = latency_cache?.ms ?? null;
+	let wlat_status = !w.up ? 'offline' : (latency_cache?.status ?? 'pending');
 	let wrate = cache_valid ? (cache.wan_rates?.[w.name] ?? null) : null;
 	let wnat = match_wan_nat(raw_nat, w, stun_host);
 	push(wans_out, {
@@ -1237,6 +1238,8 @@ for (let w in wan_info.wans) {
 		ip: w.ip,
 		gateway: w.gateway,
 		gateway_latency_ms: wlat,
+		gateway_latency_status: wlat_status,
+		gateway_latency_target: 'www.baidu.com',
 		dns: w.dns,
 		ipv6: w.ipv6,
 		ipv6_addr: w.ipv6_addr,
@@ -1295,6 +1298,8 @@ let response = {
 		ip: primary_out?.ip ?? null,
 		gateway: primary_out?.gateway ?? null,
 		gateway_latency_ms: primary_out?.gateway_latency_ms ?? null,
+		gateway_latency_status: primary_out?.gateway_latency_status ?? 'unavailable',
+		gateway_latency_target: 'www.baidu.com',
 		dns: primary_out?.dns ?? [],
 		ipv6: primary_out?.ipv6 ?? null,
 		ipv6_addr: primary_out?.ipv6_addr ?? null,

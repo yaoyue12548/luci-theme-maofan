@@ -14,7 +14,7 @@ APK = os.environ.get('APK', 'apk')
 BUILD_MTIME = int(time.time())
 
 DEPS = {
-	'maofan-data': 'ucode, ucode-mod-fs, ucode-mod-ubus, ucode-mod-uci, ucode-mod-socket, rpcd',
+	'maofan-data': 'ucode, ucode-mod-fs, ucode-mod-ubus, ucode-mod-uci, ucode-mod-socket, curl, rpcd',
 	'luci-app-maofan': 'luci-base, maofan-data',
 	'luci-theme-maofan': 'luci-base',
 }

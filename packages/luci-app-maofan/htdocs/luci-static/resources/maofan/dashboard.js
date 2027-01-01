@@ -1106,7 +1106,7 @@ function mount(root, api) {
 		var gwRow = makeInfoRow('默认网关');
 		var gwLatPill = el('span', 'mf-badge-sm muted mf-gw-lat-pill', '—');
 		var gwLatRow = add(el('div', 'mf-row'), [
-			el('span', 'mf-row-label', '网关延迟'),
+			el('span', 'mf-row-label', '百度延迟'),
 			gwLatPill
 		]);
 		var dnsValEl = el('div', 'mf-dns-list');
@@ -2027,11 +2027,15 @@ function mount(root, api) {
 			var latCls = lat <= 15 ? 'ok' : (lat <= 50 ? 'warn' : 'danger');
 			ui.gwLatPill.className = 'mf-badge-sm mf-gw-lat-pill ' + latCls;
 			setText(ui.gwLatPill, latText);
-			ui.gwLatPill.title = '路由器到默认网关 ' + activeWan.gateway + ' 的 ICMP 往返延迟';
+			ui.gwLatPill.title = '路由器经当前上联到 www.baidu.com 的 IPv4 ICMP 往返延迟';
 		} else {
 			ui.gwLatPill.className = 'mf-badge-sm muted mf-gw-lat-pill';
-			setText(ui.gwLatPill, wanUp ? '检测中' : '—');
-			ui.gwLatPill.title = '等待首次网关延迟探测';
+			var latStatus = activeWan && activeWan.gateway_latency_status;
+			setText(ui.gwLatPill, !wanUp ? '—' :
+				(latStatus === 'timeout' ? '超时' : (latStatus === 'pending' ? '检测中' : '未检测')));
+			ui.gwLatPill.title = latStatus === 'timeout'
+				? 'www.baidu.com 未回应 IPv4 ICMP 探测，将自动重试'
+				: (latStatus === 'pending' ? '等待首次百度延迟探测' : '暂无可用的百度延迟探测结果');
 		}
 		var dnsList = ((activeWan && activeWan.dns) || []).slice(0, 2);
 		var dnsKey = dnsList.join(',');
